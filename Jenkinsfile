@@ -14,27 +14,29 @@ pipeline {
         stage('Setup') {
             steps {
                 echo 'Восстановление зависимостей...'
-                bat 'dotnet restore LoggingSystem.slnx'
+                powershell 'dotnet restore LoggingSystem.slnx'
             }
         }
         stage('Lint') {
             steps {
-                echo 'Статический анализ (dotnet format, мягкий режим как || true в методичке)...'
-                bat 'dotnet format LoggingSystem.slnx --verify-no-changes || exit /b 0'
+                echo 'Статический анализ (dotnet format, мягкий режим)...'
+                powershell 'dotnet format LoggingSystem.slnx --verify-no-changes; if ($LASTEXITCODE -ne 0) { exit 0 }'
             }
         }
         stage('Test') {
             steps {
                 echo 'Сборка и запуск тестов...'
-                bat 'dotnet build LoggingSystem.slnx --configuration Release --no-restore'
-                bat 'dotnet test LoggingSystem.slnx --configuration Release --no-build --verbosity normal'
+                powershell 'dotnet build LoggingSystem.slnx --configuration Release --no-restore'
+                powershell 'dotnet test LoggingSystem.slnx --configuration Release --no-build --verbosity normal'
             }
         }
         stage('Archive') {
             steps {
                 echo 'Сохранение артефакта...'
-                bat 'if not exist artifacts mkdir artifacts'
-                bat 'echo Build %BUILD_NUMBER%> artifacts\\build.txt'
+                powershell '''
+                    New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+                    "Build $env:BUILD_NUMBER" | Set-Content -Path artifacts/build.txt -Encoding UTF8
+                '''
                 archiveArtifacts artifacts: 'artifacts/**', allowEmptyArchive: true
             }
         }
