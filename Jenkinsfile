@@ -34,7 +34,7 @@ pipeline {
             steps {
                 echo 'Сохранение артефакта...'
                 bat 'if not exist artifacts mkdir artifacts'
-                bat 'echo Build %BUILD_NUMBER%> artifacts\\build.txt'
+                bat 'echo Build %BUILD_NUMBER% > artifacts\\build.txt'
                 archiveArtifacts artifacts: 'artifacts/**', allowEmptyArchive: true
             }
         }
