@@ -19,22 +19,26 @@ pipeline {
         }
         stage('Lint') {
             steps {
-                echo 'Статический анализ (dotnet format, мягкий режим как || true)...'
-                bat 'dotnet format LoggingSystem.slnx --verify-no-changes || exit /b 0'
+                echo 'Статический анализ: SonarAnalyzer, StyleCop, SecurityCodeScan...'
+                bat 'dotnet build LoggingSystem.csproj --configuration Release --no-restore -warnaserror -fl "-flp:logfile=analysis_report.txt;verbosity=minimal"'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'analysis_report.txt', allowEmptyArchive: true
+                }
             }
         }
         stage('Test') {
             steps {
                 echo 'Сборка и запуск тестов...'
-                bat 'dotnet build LoggingSystem.slnx --configuration Release --no-restore'
-                bat 'dotnet test LoggingSystem.slnx --configuration Release --no-build --verbosity normal'
+                bat 'dotnet test LoggingSystem.slnx --configuration Release --no-restore --verbosity minimal'
             }
         }
         stage('Archive') {
             steps {
                 echo 'Сохранение артефакта...'
                 bat 'if not exist artifacts mkdir artifacts'
-                bat 'echo Build %BUILD_NUMBER% > artifacts\\build.txt'
+                bat 'echo Build %BUILD_NUMBER%> artifacts\\build.txt'
                 archiveArtifacts artifacts: 'artifacts/**', allowEmptyArchive: true
             }
         }
@@ -44,7 +48,7 @@ pipeline {
             echo "Pipeline завершён. Номер сборки: ${env.BUILD_NUMBER}"
         }
         success {
-            echo 'Все этапы прошли успешно!'
+            echo 'Все этапы прошли успешно! Статический анализ не выявил проблем.'
         }
         failure {
             echo 'Один из этапов завершился с ошибкой'

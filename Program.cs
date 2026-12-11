@@ -1,155 +1,101 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
+// -----------------------------------------------------------------------
+// <copyright file="Program.cs" company="IST-41">
+// Copyright (c) IST-41. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
 
 namespace LoggingSystem
 {
-    public interface ILogger
+    using System;
+    using System.Collections.Generic;
+    using System.IO;
+    using Serilog;
+
+    /// <summary>
+    /// Точка входа системы логирования (вариант 1).
+    /// </summary>
+    internal static class Program
     {
-        void Log(string level, string message);
-    }
-
-    public class FileLogger : ILogger
-    {
-        private readonly string _filePath;
-
-        public FileLogger(string filePath)
+        /// <summary>
+        /// Запускает базовый и расширенный сценарии.
+        /// </summary>
+        /// <param name="args">Аргументы командной строки.</param>
+        public static void Main(string[] args)
         {
-            _filePath = filePath;
-        }
-
-        public void Log(string level, string message)
-        {
-            string logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{level}] {message}";
-            File.AppendAllText(_filePath, logEntry + Environment.NewLine);
-            Console.WriteLine($"[FILE] Записано в {_filePath}: {logEntry}");
-        }
-    }
-
-    public class DatabaseLogger : ILogger
-    {
-        private readonly string _connectionString;
-
-        public DatabaseLogger(string connectionString)
-        {
-            _connectionString = connectionString;
-        }
-
-        public void Log(string level, string message)
-        {
-            Console.WriteLine($"[DATABASE] (Connection: {_connectionString}) [{level}] {message}");
-        }
-    }
-
-    public class RemoteLogger : ILogger
-    {
-        private readonly string _apiUrl;
-
-        public RemoteLogger(string apiUrl)
-        {
-            _apiUrl = apiUrl;
-        }
-
-        public void Log(string level, string message)
-        {
-            Console.WriteLine($"[REMOTE] (API: {_apiUrl}) [{level}] {message}");
-        }
-    }
-
-    public class Application
-    {
-        private readonly List<ILogger> _loggers;
-
-        public Application(List<ILogger> loggers)
-        {
-            _loggers = loggers;
-        }
-
-        public void LogEvent(string level, string message)
-        {
-            foreach (var logger in _loggers)
+            AppLogger.Configure();
+            try
             {
-                logger.Log(level, message);
+                Log.Information("Main: старт, аргументов {Count}", args == null ? 0 : args.Length);
+                List<ILogger> loggers = CreateLoggers();
+                var app = new Application(loggers);
+                Log.Information("Базовый запуск, приёмников: {Count}", loggers.Count);
+                app.Run();
+
+                var extended = new List<ILogger>(loggers.Count + 1);
+                for (int index = 0; index < loggers.Count; index++)
+                {
+                    extended.Add(loggers[index]);
+                }
+
+                extended.Add(new ConsoleLogger());
+                var extendedApp = new Application(extended);
+                Log.Information("Расширение системы приёмником ConsoleLogger");
+                extendedApp.Run();
+            }
+            catch (InvalidOperationException ex)
+            {
+                Log.Fatal(ex, "Необработанная ошибка записи события");
+            }
+            catch (ArgumentException ex)
+            {
+                Log.Fatal(ex, "Некорректная конфигурация логгеров");
+            }
+            finally
+            {
+                Log.CloseAndFlush();
             }
         }
 
-        public void Run()
+        private static List<ILogger> CreateLoggers()
         {
-            LogEvent("INFO", "Приложение запущено");
-            LogEvent("WARNING", "Это предупреждение");
-            LogEvent("ERROR", "Произошла ошибка");
-            LogEvent("INFO", "Приложение завершает работу");
-        }
-    }
-
-    public class ConsoleLogger : ILogger
-    {
-        public void Log(string level, string message)
-        {
-            ConsoleColor originalColor = Console.ForegroundColor;
-
-            switch (level)
-            {
-                case "ERROR":
-                    Console.ForegroundColor = ConsoleColor.Red;
-                    break;
-                case "WARNING":
-                    Console.ForegroundColor = ConsoleColor.Yellow;
-                    break;
-                case "INFO":
-                    Console.ForegroundColor = ConsoleColor.Green;
-                    break;
-                default:
-                    Console.ForegroundColor = ConsoleColor.White;
-                    break;
-            }
-
-            Console.WriteLine($"[CONSOLE] [{level}] {message}");
-            Console.ForegroundColor = originalColor;
-        }
-    }
-
-    class Program
-    {
-        static void Main(string[] args)
-        {
-            Console.WriteLine(" СИСТЕМА ЛОГИРОВАНИЯ \n");
-
-            var fileLogger = new FileLogger("app.log");
-            var dbLogger = new DatabaseLogger("Server=localhost;Database=Logs");
-            var remoteLogger = new RemoteLogger("https://api.logging-service.com/logs");
-
+            string eventsPath = Path.Combine(AppContext.BaseDirectory, "logs", "events.log");
             var loggers = new List<ILogger>
             {
-                fileLogger,
-                dbLogger,
-                remoteLogger
+                new FileLogger(eventsPath),
+                new DatabaseLogger(ReadDatabaseName()),
+                new RemoteLogger(ReadApiUri()),
             };
+            return loggers;
+        }
 
-            var app = new Application(loggers);
-
-            Console.WriteLine(" Базовый запуск (3 логгера) \n");
-            app.Run();
-
-            Console.WriteLine("\n Расширение системы (добавляем ConsoleLogger) \n");
-
-            var consoleLogger = new ConsoleLogger();
-            var extendedLoggers = new List<ILogger>(loggers) { consoleLogger };
-            var extendedApp = new Application(extendedLoggers);
-            extendedApp.Run();
-
-            Console.WriteLine($"\n Проверка: файл 'app.log' создан в папке проекта   ");
-            if (File.Exists("app.log"))
+        private static string ReadDatabaseName()
+        {
+            string raw = Environment.GetEnvironmentVariable("LOG_DB");
+            if (string.IsNullOrWhiteSpace(raw))
             {
-                string content = File.ReadAllText("app.log");
-                Console.WriteLine("Содержимое файла:\n" + content);
+                Log.Warning("Переменная LOG_DB не задана, используется локальная база");
+                return "local-logs";
             }
 
-            if (!Console.IsInputRedirected)
+            return raw;
+        }
+
+        private static Uri ReadApiUri()
+        {
+            string raw = Environment.GetEnvironmentVariable("LOG_API_URL");
+            if (string.IsNullOrWhiteSpace(raw))
             {
-                Console.WriteLine("\nНажмите любую клавишу для выхода...");
-                Console.ReadKey();
+                Log.Warning("Переменная LOG_API_URL не задана, используется локальный адрес");
+                return new UriBuilder(Uri.UriSchemeHttps, "logs.local", 443, "logs").Uri;
             }
+
+            Uri parsed;
+            if (!Uri.TryCreate(raw, UriKind.Absolute, out parsed) || parsed.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new ArgumentException("LOG_API_URL должен быть абсолютным https-адресом.");
+            }
+
+            return parsed;
         }
     }
 }

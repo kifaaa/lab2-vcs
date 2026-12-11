@@ -1,22 +1,42 @@
-using System.Collections.Generic;
+// -----------------------------------------------------------------------
+// <copyright file="MemoryLogger.cs" company="IST-41">
+// Copyright (c) IST-41. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
 
 namespace LoggingSystem
 {
+    using System;
+    using System.Collections.Generic;
+    using System.Globalization;
+
     /// <summary>
-    /// Новый модуль: логгер, сохраняющий сообщения в оперативной памяти.
-    /// Добавлен в ветке feature/new-module без изменения Application.
+    /// Хранит события в оперативной памяти.
+    /// Добавлен в ЛР №2 без изменения модуля Application.
     /// </summary>
-    public class MemoryLogger : ILogger
+    internal sealed class MemoryLogger : ILogger
     {
-        private readonly List<string> _entries = new List<string>();
+        private readonly List<string> entries = new List<string>();
 
-        public IReadOnlyList<string> Entries => _entries.AsReadOnly();
+        /// <summary>
+        /// Gets сохранённые записи журнала.
+        /// </summary>
+        public IReadOnlyList<string> Entries
+        {
+            get { return this.entries; }
+        }
 
+        /// <summary>
+        /// Добавляет событие в список в памяти.
+        /// </summary>
+        /// <param name="level">Уровень события.</param>
+        /// <param name="message">Текст события.</param>
         public void Log(string level, string message)
         {
             string entry = LoggerHelper.Format(level, message);
-            _entries.Add(entry);
-            System.Console.WriteLine($"[MEMORY] {entry}");
+            this.entries.Add(entry);
+            string line = string.Format(CultureInfo.InvariantCulture, "[MEMORY] {0}", entry);
+            Console.WriteLine(line);
         }
     }
 }
